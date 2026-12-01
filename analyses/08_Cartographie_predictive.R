@@ -69,7 +69,7 @@ grille$cd_hab <- pred_label
 grille <- grille[, c("cd_hab","geom")]
 
 # Export des résultats
-sf::st_write(grille, "outputs/08_cartographie_predictive_tous_habitats.gpkg", append = FALSE)
+#sf::st_write(grille, "outputs/08_cartographie_predictive_tous_habitats.gpkg", append = FALSE)
 
 # Conversion en raster
 df <- cbind(sf::st_coordinates(grille), sf::st_drop_geometry(grille)[, "cd_hab"])
@@ -83,8 +83,63 @@ terra::writeRaster(x = r,
                    gdal = c("COMPRESS=DEFLATE", "TILED=YES")
 )
 
+###################################
+### FUSION AVEC DONNEES TERRAIN ###
+###################################
+
+# Lecture données terrain
+dsn = "\\\\192.168.1.210/Andromede/CartoNAS/ETUDES/CAREMaerl_CARHO_2024/SIG/CARHO/CARHO_010926/Projet QGIS/DATA TRAITEES/BIOCENOSES/eco_biocenoses_2025_PNMCCA_Carho_pol_L93.shp"
+
+verite <- sf::st_read(dsn)
+verite <- verite[verite$extrapol == "Non",]
+
+# Transformation noms cod_mnhn en cd_hab factoriel
+verite <- verite[,c("cod_mnhn","biocenose","geometry")]
+verite$cod_mnhn[which(verite$biocenose == "Boxworks")] <- "IV.2.2.b.B"
+
+verite$cod_mnhn[verite$cod_mnhn == "III.2.2."] <- "8" # "III.2.2. SFBC"
+verite$cod_mnhn[verite$cod_mnhn == "III.3.2."] <- "1" # IV.2.2. DC
+verite$cod_mnhn[verite$cod_mnhn == "III.3.2.a."] <- "2" # IV.2.2.a. Maërl DC
+verite$cod_mnhn[verite$cod_mnhn == "III.3.2.b.P"] <- "4" # IV.2.2.b. Pralines DC"
+verite$cod_mnhn[verite$cod_mnhn == "IV.2.2."] <- "1" # "IV.2.2. DC"
+verite$cod_mnhn[verite$cod_mnhn == "IV.2.2.a."] <- "2" # "IV.2.2.a. Maërl DC"
+verite$cod_mnhn[verite$cod_mnhn == "IV.2.2.b."] <- "4" # "IV.2.2.b. Pralines DC"
+verite$cod_mnhn[verite$cod_mnhn == "IV.2.2.b.P"] <- "4" # "IV.2.2.b. Pralines DC"
+verite$cod_mnhn[verite$cod_mnhn == "IV.2.2.b.B"] <- "3" # "IV.2.2.b. Boxworks DC"
+verite$cod_mnhn[verite$cod_mnhn == "IV.2.2.c."] <- "5" # "IV.2.2.c. Peyssonnelia libres"
+verite$cod_mnhn[verite$cod_mnhn == "IV.2.3.b."] <- "6" # "IV.2.3.b. Faciès à L. phalangium"
+verite$cod_mnhn[verite$cod_mnhn == "IV.2.4."] <- "7" # "IV.2.4. SGCF - circalittoral"
+verite$cod_mnhn[verite$cod_mnhn == "asso rhodo indé IV.2.2."] <- "9" # "IV.2.4. SGCF - circalittoral"
+verite$cod_mnhn[verite$cod_mnhn == "asso rhodo indé IV.2.4."] <- "10" # "IV.2.4. SGCF - circalittoral"
+
+verite$biocenose <- NULL
+colnames(verite)[1] <- "cd_hab"
+verite$cd_hab <- as.numeric(verite$cd_hab)
+
+# Classes avec classes additionnelles dasn l'ordre pour la suite avec les surfaces et calcul de stockage carbone
+classes <- c(classes, 
+             "IV.2.3.b. Faciès à L. phalangium",
+             "IV.2.4. SGCF - circalittoral",
+             "III.2.2. SFBC",
+             "asso rhodo indé IV.2.2.",
+             "asso rhodo indé IV.2.4.")
+
+# Transormation en raster
+r_verite <- terra::rasterize(x = verite, y = r, "cd_hab")
+names(r) <- "cd_hab"
+
+# On remplace les valeurs manquantes du raster verite par celui issu du modele
+terra::values(r_verite)[is.na(terra::values(r_verite))] <- terra::values(r)[is.na(terra::values(r_verite))]
+
+terra::writeRaster(x = r_verite, 
+                   filename = "outputs/08_cartographie_combinee_verite_predictif.tif", 
+                   overwrite = TRUE,
+                   datatype  = "FLT4S",
+                   gdal = c("COMPRESS=DEFLATE", "TILED=YES")
+)
+
 ### CALCUL SURFACES PAR HABITAT DANS LE PARC
-areas <- table(terra::values(r)) * terra::res(r)^2 / 10000
+areas <- table(terra::values(r_verite)) * terra::res(r_verite)^2 / 10000
 stats <- data.frame("cd_hab" = classes[as.numeric(names(areas))],
                     "area" = as.vector(areas))
 stats$Carbone_T_an_bas <- stats$area * 10000 * 0.210 / 1000 # surface en m² x prod basse en kg / m² puis / 1000 pour avoir en tonnes
