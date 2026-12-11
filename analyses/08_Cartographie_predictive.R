@@ -176,12 +176,13 @@ terra::writeRaster(x = r_verite,
 discordances <- r_verite
 #discordances[r_verite == 0 & r_extrapol == 0] <- 2
 discordances[r_verite == 1 & r_extrapol == 1] <- 2
-discordances[r_verite == 0 & r_extrapol == 1] <- 3
 discordances[r_verite == 1 & r_extrapol == 0] <- 3
+discordances[r_verite == 0 & r_extrapol == 1] <- 4
 
 # 1 = gris = rhodolithes prédites mais pas de donnée d'extrapol
 # 2 = bleu = concordance prédiction et extrapolation de rhodolithes
 # 3 = rouge = discordance prédiction et extrapolation
+# 4 = rouge = discordance prédiction et extrapolation
 
 
 terra::writeRaster(x = discordances, 
