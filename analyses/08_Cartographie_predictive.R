@@ -91,6 +91,7 @@ terra::writeRaster(x = r,
 dsn = "\\\\192.168.1.210/Andromede/CartoNAS/ETUDES/CAREMaerl_CARHO_2024/SIG/CARHO/CARHO_010926/Projet QGIS/DATA TRAITEES/BIOCENOSES/eco_biocenoses_2025_PNMCCA_Carho_pol_L93.shp"
 
 verite <- sf::st_read(dsn)
+extrapol <- verite[verite$extrapol %in% c("Rhodolithes", "Fonds meubles"),]
 verite <- verite[verite$extrapol == "Non",]
 
 # Transformation noms cod_mnhn en cd_hab factoriel
@@ -146,3 +147,48 @@ stats$Carbone_T_an_bas <- stats$area * 10000 * 0.210 / 1000 # surface en m² x p
 stats$Carbone_T_an_haute <- stats$area * 10000 * 0.289 / 1000 # surface en m² x prod basse en kg / m² puis / 1000 pour avoir en tonnes
 
 write.table(stats, "outputs/08_Surfaces_production_carbone.csv", sep = ";", dec = ".", row.names = FALSE)
+
+
+####################################################
+### CARTE DISCORDANCE PREDICTIONS EXTRAPOLATIONS ###
+####################################################
+
+# Transormation extrapolation en raster
+extrapol$extrapol[extrapol$extrapol == "Rhodolithes"] <- 1
+extrapol$extrapol[extrapol$extrapol == "Fonds meubles"] <- 0
+extrapol$extrapol <- as.numeric(extrapol$extrapol)
+
+r_extrapol <- terra::rasterize(x = extrapol, y = r, "extrapol")
+names(r_extrapol) <- "extrapol"
+
+# Transformation raster prediction en 0 et 1
+r_verite[terra::values(r_verite) %in% c(1, 6, 7, 8)] <- 0
+r_verite[terra::values(r_verite) %in% c(2, 3, 4, 5, 9, 10)] <- 1
+
+terra::writeRaster(x = r_verite, 
+                   filename = "outputs/08_cartographie_predictive_rhodolithes_binaire.tif", 
+                   overwrite = TRUE,
+                   datatype  = "FLT4S",
+                   gdal = c("COMPRESS=DEFLATE", "TILED=YES")
+)
+
+# Définition des discordances
+discordances <- r_verite
+discordances[r_verite == 0 & r_extrapol == 0] <- 2
+discordances[r_verite == 1 & r_extrapol == 1] <- 2
+discordances[r_verite == 0 & r_extrapol == 1] <- 3
+discordances[r_verite == 1 & r_extrapol == 2] <- 3
+
+# 1 = gris = rhodolithes prédites mais pas de donnée d'extrapol
+# 2 = bleu = concordance prédiction et extrapolation
+# 3 = rouge = discordance prédiction et extrapolation
+
+
+terra::writeRaster(x = discordances, 
+                   filename = "outputs/08_cartographie_discordances.tif", 
+                   overwrite = TRUE,
+                   datatype  = "FLT4S",
+                   gdal = c("COMPRESS=DEFLATE", "TILED=YES")
+)
+
+
